@@ -1,0 +1,75 @@
+# nextcloud-geprint
+
+Nextcloud app (`geprint`) that adds a **Print** action for PDFs to the Files app. It opens a print
+dialog with a preview of the PDF (Nextcloud's own PDF viewer, files_pdfviewer) and the print options.
+Pressing Print makes the Nextcloud server send the PDF straight to GEPRINT, which prints it right away;
+the file never passes through the user's browser.
+
+Supports Nextcloud 35 and PHP 8.2+.
+
+## How it works
+
+1. The Files app shows **Print** for a single readable PDF of at most 32 MiB.
+2. The dialog loads the printers through `GET /index.php/apps/geprint/api/v1/printers`
+   (`{"printers": [...], "default": ...}`) and preselects the default printer.
+3. Print sends `POST /index.php/apps/geprint/api/v1/jobs` with JSON
+   `{"fileId", "printer", "copies", "collate", "sides", "pages", "numberUp", "orientation"}`.
+   Nextcloud validates the options, resolves the file as the logged-in user and streams it to
+   GEPRINT's `POST /api/nextcloud/v1/jobs` with the shared secret as bearer and the user ID in
+   `X-Geprint-User`. It answers `200 {"job": "<lp output>"}`.
+
+Errors are `{"message": ...}`: `400` for invalid options or files, `404` if the file is not found,
+`502` if GEPRINT is unreachable or fails, `503` if the app is not configured.
+
+| option | values | default |
+| --- | --- | --- |
+| `printer` | CUPS queue name | GEPRINT's default printer |
+| `copies` | 1–999 | 1 |
+| `collate` | `true` / `false` | `true` |
+| `sides` | `one-sided`, `two-sided-long-edge`, `two-sided-short-edge` | `two-sided-long-edge` |
+| `pages` | empty for all pages, else `N` or `N-M` ranges separated by commas | empty |
+| `numberUp` | 1, 2, 4 | 1 |
+| `orientation` | `auto`, `portrait`, `landscape` | `auto` |
+
+## Configuration
+
+| key | meaning | default |
+| --- | --- | --- |
+| `geprint_url` | GEPRINT base URL, no trailing slash | `https://print.gewis.nl` |
+| `geprint_secret` | bearer secret shared with GEPRINT (sensitive) | empty (printing disabled) |
+
+```sh
+occ app:enable geprint
+occ config:app:set geprint geprint_secret --value="$(cat geprint-secret)" --sensitive
+occ config:app:set geprint geprint_url --value='https://print.gewis.nl'
+```
+
+Requests to GEPRINT are allowed to reach local (private) addresses and skip Nextcloud's DNS
+pinning, so the host name is resolved by the system resolver and an `/etc/hosts` entry (for example
+a Kubernetes `hostAliases` entry pointing at an in-cluster address) is honoured. The TLS certificate
+must be trusted by Nextcloud (public CA, or imported with `occ security:certificates:import`).
+Redirects are not followed.
+
+## Installation
+
+The container image `ghcr.io/rubenlwf/nextcloud-geprint` contains only the built app at
+`/app/geprint`. Use it as an init container that copies the app into Nextcloud:
+
+```sh
+cp -r /app/geprint /var/www/html/custom_apps/ && chown -R 33:33 /var/www/html/custom_apps/geprint
+```
+
+Images are published for every `vX.Y.Z` tag (as `X.Y.Z` and `X.Y`) and as `latest` for `main`.
+
+## Development
+
+```sh
+npm ci
+npm run build   # writes js/ and css/
+```
+
+Build the image with `docker build -f Containerfile .`.
+
+## License
+
+AGPL-3.0-or-later
