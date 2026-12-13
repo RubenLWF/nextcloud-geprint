@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Geprint\Service;
 
 use Exception;
+use JsonException;
 use OCA\Geprint\AppInfo\Application;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Services\IAppConfig;
@@ -20,7 +21,8 @@ use OCP\Lock\LockedException;
 use Psr\Log\LoggerInterface;
 
 /**
- * Client for GEPRINT's machine API (`/api/nextcloud/v1`).
+ * Client for GEPRINT's server functions (`/api/printers`, `/api/print_file`). GEPRINT has no
+ * authentication of its own; access to it is restricted in front of it.
  */
 class GeprintClient {
 	private const CONNECT_TIMEOUT = 5;
@@ -40,10 +42,9 @@ class GeprintClient {
 	 * @throws GeprintException
 	 */
 	public function getPrinters(): array {
-		$data = $this->request('GET', '/api/nextcloud/v1/printers', ['timeout' => self::PRINTERS_TIMEOUT]);
+		$printers = $this->request('GET', '/api/printers', ['timeout' => self::PRINTERS_TIMEOUT]);
+		$default = $this->request('GET', '/api/printers/default', ['timeout' => self::PRINTERS_TIMEOUT]);
 
-		$printers = $data['printers'] ?? null;
-		$default = $data['default'] ?? null;
 		if (!is_array($printers) || !array_is_list($printers)
 			|| count(array_filter($printers, 'is_string')) !== count($printers)
 			|| ($default !== null && !is_string($default))) {
@@ -59,7 +60,7 @@ class GeprintClient {
 	 * @return string GEPRINT's job description (lp output)
 	 * @throws GeprintException
 	 */
-	public function submitJob(File $file, string $uid, PrintJob $job): string {
+	public function submitJob(File $file, PrintJob $job): string {
 		try {
 			$handle = $file->fopen('rb');
 		} catch (LockedException) {
@@ -71,10 +72,9 @@ class GeprintClient {
 			throw new GeprintException('Could not read the file.', Http::STATUS_NOT_FOUND);
 		}
 
-		$data = $this->request('POST', '/api/nextcloud/v1/jobs', [
+		$output = $this->request('POST', '/api/print_file', [
 			'query' => $job->toQuery($file->getName()),
 			'headers' => [
-				'X-Geprint-User' => $uid,
 				'Content-Type' => Application::PDF_MIME,
 				'Content-Length' => (string)$file->getSize(),
 			],
@@ -82,25 +82,20 @@ class GeprintClient {
 			'timeout' => self::JOB_TIMEOUT,
 		]);
 
-		if (!is_string($data['job'] ?? null)) {
+		if (!is_string($output)) {
 			$this->logger->warning('geprint: unexpected job response from GEPRINT');
 			throw new GeprintException('GEPRINT sent an invalid response.', Http::STATUS_BAD_GATEWAY);
 		}
-		return $data['job'];
+		return $output;
 	}
 
 	/**
-	 * @return array<mixed> the decoded JSON body of a 200 response
+	 * @return mixed the decoded JSON body of a 200 response
 	 * @throws GeprintException
 	 */
-	private function request(string $method, string $path, array $options): array {
-		$secret = $this->appConfig->getAppValueString('geprint_secret');
-		if ($secret === '') {
-			throw new GeprintException('Printing is not configured.', Http::STATUS_SERVICE_UNAVAILABLE);
-		}
+	private function request(string $method, string $path, array $options): mixed {
 		$url = rtrim($this->appConfig->getAppValueString('geprint_url', 'https://print.gewis.nl'), '/') . $path;
 
-		$options['headers']['Authorization'] = 'Bearer ' . $secret;
 		$options['headers']['Accept'] = 'application/json';
 		$options['connect_timeout'] = self::CONNECT_TIMEOUT;
 		$options['allow_redirects'] = false;
@@ -117,16 +112,23 @@ class GeprintClient {
 		}
 
 		$status = $response->getStatusCode();
-		$data = json_decode((string)$response->getBody(), true);
-		$error = is_array($data) && is_string($data['error'] ?? null) ? $data['error'] : null;
-		if ($status === Http::STATUS_OK && is_array($data)) {
-			return $data;
-		}
-		if ($status === Http::STATUS_BAD_REQUEST && $error !== null) {
-			throw new GeprintException($error, Http::STATUS_BAD_REQUEST);
+		$body = (string)$response->getBody();
+		if ($status === Http::STATUS_OK) {
+			try {
+				return json_decode($body, true, flags: JSON_THROW_ON_ERROR);
+			} catch (JsonException) {
+				$this->logger->warning('geprint: GEPRINT answered {path} with invalid JSON', ['path' => $path]);
+				throw new GeprintException('GEPRINT sent an invalid response.', Http::STATUS_BAD_GATEWAY);
+			}
 		}
 
+		// Errors raised by a server function are `{"data": {"ServerError": {"message": ...}}, ...}` with
+		// status 500, including invalid options; that message is meant for the user. Requests Dioxus
+		// rejects before the function runs are `{"error": ...}`.
+		$data = json_decode($body, true);
+		$error = $data['data']['ServerError']['message'] ?? $data['error'] ?? null;
+		$error = is_string($error) ? $error : null;
 		$this->logger->warning('geprint: GEPRINT answered {status}: {error}', ['status' => $status, 'error' => $error ?? '']);
-		throw new GeprintException('GEPRINT could not handle the request.', Http::STATUS_BAD_GATEWAY);
+		throw new GeprintException($error ?? 'GEPRINT could not handle the request.', Http::STATUS_BAD_GATEWAY);
 	}
 }

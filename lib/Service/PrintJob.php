@@ -57,14 +57,14 @@ final class PrintJob {
 	}
 
 	/**
-	 * Query parameters for GEPRINT's job endpoint.
+	 * Query parameters for GEPRINT's `/api/print_file`; it requires all of them.
 	 *
 	 * @return array<string, string>
 	 */
 	public function toQuery(string $title): array {
 		return [
 			'printer' => $this->printer,
-			'title' => $title,
+			'filename' => $title,
 			'copies' => (string)$this->copies,
 			'collate' => $this->collate ? 'true' : 'false',
 			'sides' => $this->sides,

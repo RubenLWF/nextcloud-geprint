@@ -85,7 +85,7 @@ class PrintController extends Controller {
 		}
 
 		try {
-			return new JSONResponse(['job' => $this->geprint->submitJob($node, $uid, $job)]);
+			return new JSONResponse(['job' => $this->geprint->submitJob($node, $job)]);
 		} catch (GeprintException $e) {
 			return $this->error($e->getMessage(), $e->getStatus());
 		}
