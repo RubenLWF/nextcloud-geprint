@@ -71,7 +71,13 @@ The container image `ghcr.io/rubenlwf/nextcloud-geprint` contains only the built
 cp -r /app/geprint /var/www/html/custom_apps/ && chown -R 33:33 /var/www/html/custom_apps/geprint
 ```
 
-Images are published for every `vX.Y.Z` tag (as `X.Y.Z` and `X.Y`) and as `latest` for `main`.
+## Releases
+
+Every push to `main` runs [semantic-release](https://semantic-release.gitbook.io/) over the
+[Conventional Commits](https://www.conventionalcommits.org/) since the last `vX.Y.Z` tag: `fix:` makes a
+patch release, `feat:` a minor one, and `!` or a `BREAKING CHANGE:` footer a major one. Other types
+(`chore:`, `ci:`, `docs:`, …) release nothing. A release tags `vX.Y.Z`, creates a GitHub release and
+publishes the image as `X.Y.Z` and `latest`, with that version in `appinfo/info.xml`.
 
 ## Development
 

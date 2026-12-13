@@ -9,6 +9,7 @@
 	<name>GEPRINT</name>
 	<summary>Print files from Nextcloud with GEPRINT</summary>
 	<description><![CDATA[Adds a "Print" action for PDFs to the Files app. The print dialog shows a preview and the print options; Nextcloud then sends the PDF straight to GEPRINT, so the file never passes through the browser.]]></description>
+	<!-- Release images replace this with the version of the release (see Containerfile). -->
 	<version>1.0.0</version>
 	<licence>AGPL-3.0-or-later</licence>
 	<author>GEWIS</author>

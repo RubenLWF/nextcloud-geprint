@@ -1,0 +1,37 @@
+name: Release
+
+on:
+  push:
+    branches:
+      - main
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  # semantic-release: tags vX.Y.Z and creates the GitHub release if the commits warrant one.
+  versioning:
+    uses: GEWIS/actions/.github/workflows/versioning.yml@v1
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+
+  # Pushes ghcr.io/rubenlwf/nextcloud-geprint:X.Y.Z and :latest (the owner is prefixed, "nc/" dropped).
+  docker:
+    needs: versioning
+    if: ${{ needs.versioning.outputs.next-version != '' }}
+    uses: GEWIS/actions/.github/workflows/docker-release-ghcr.yml@v1
+    permissions:
+      contents: read
+      packages: write
+    with:
+      projects: '["."]'
+      dockerfile: Containerfile
+      docker-paths: '["nc/nextcloud-geprint"]'
+      version: ${{ needs.versioning.outputs.next-version }}
+      build-args: VERSION=${{ needs.versioning.outputs.next-version }}
