@@ -15,11 +15,11 @@ Supports Nextcloud 35 and PHP 8.2+.
 3. Print sends `POST /index.php/apps/geprint/api/v1/jobs` with JSON
    `{"fileId", "printer", "copies", "collate", "sides", "pages", "numberUp", "orientation"}`.
    Nextcloud validates the options, resolves the file as the logged-in user and streams it to
-   GEPRINT's `POST /api/nextcloud/v1/jobs` with the shared secret as bearer and the user ID in
-   `X-Geprint-User`. It answers `200 {"job": "<lp output>"}`.
+   GEPRINT's `POST /api/print_file`, with the options in the query string. It answers
+   `200 {"job": "<lp output>"}`.
 
 Errors are `{"message": ...}`: `400` for invalid options or files, `404` if the file is not found,
-`502` if GEPRINT is unreachable or fails, `503` if the app is not configured.
+`502` if GEPRINT is unreachable or fails (with GEPRINT's message when it sent one).
 
 | option | values | default |
 | --- | --- | --- |
@@ -31,16 +31,28 @@ Errors are `{"message": ...}`: `400` for invalid options or files, `404` if the 
 | `numberUp` | 1, 2, 4 | 1 |
 | `orientation` | `auto`, `portrait`, `landscape` | `auto` |
 
+## GEPRINT
+
+The app calls GEPRINT's server functions, the same endpoints GEPRINT's own page uses:
+
+| request | response |
+| --- | --- |
+| `GET /api/printers` | `["PSGEWIS1", ...]` |
+| `GET /api/printers/default` | `"PSGEWIS1"` or `null` |
+| `POST /api/print_file?printer&filename&copies&collate&sides&pages&number_up&orientation`, the PDF as body | `"request id is PSGEWIS1-42 (1 file(s))"` |
+
+Failures are status 500 with `{"data": {"ServerError": {"message": "<message>"}}, ...}` (or
+`{"error": "<message>"}` for malformed requests). GEPRINT has no authentication: restrict who can reach it
+(for GEWIS, the network policy in front of GEPRINT admits only Traefik and the Nextcloud pods).
+
 ## Configuration
 
 | key | meaning | default |
 | --- | --- | --- |
 | `geprint_url` | GEPRINT base URL, no trailing slash | `https://print.gewis.nl` |
-| `geprint_secret` | bearer secret shared with GEPRINT (sensitive) | empty (printing disabled) |
 
 ```sh
 occ app:enable geprint
-occ config:app:set geprint geprint_secret --value="$(cat geprint-secret)" --sensitive
 occ config:app:set geprint geprint_url --value='https://print.gewis.nl'
 ```
 
@@ -59,7 +71,13 @@ The container image `ghcr.io/rubenlwf/nextcloud-geprint` contains only the built
 cp -r /app/geprint /var/www/html/custom_apps/ && chown -R 33:33 /var/www/html/custom_apps/geprint
 ```
 
-Images are published for every `vX.Y.Z` tag (as `X.Y.Z` and `X.Y`) and as `latest` for `main`.
+## Releases
+
+Every push to `main` runs [semantic-release](https://semantic-release.gitbook.io/) over the
+[Conventional Commits](https://www.conventionalcommits.org/) since the last `vX.Y.Z` tag: `fix:` makes a
+patch release, `feat:` a minor one, and `!` or a `BREAKING CHANGE:` footer a major one. Other types
+(`chore:`, `ci:`, `docs:`, …) release nothing. A release tags `vX.Y.Z`, creates a GitHub release and
+publishes the image as `X.Y.Z` and `latest`, with that version in `appinfo/info.xml`.
 
 ## Development
 
